@@ -173,6 +173,13 @@ fn run(first: Option<Command>) -> Result<(), String> {
     })?;
 
     let mut settings = Settings::load();
+    // The startup entry names this exe's path; rewrite it so a moved or rebuilt-elsewhere
+    // Lightshot still starts at sign-in.
+    if settings.run_at_startup
+        && let Err(e) = startup::set(true)
+    {
+        log::write(&format!("could not refresh the startup entry: {e}"));
+    }
     let mut hotkeys = hotkey::Hotkeys::default();
     let hotkey_note = match hotkeys.apply(&mut settings) {
         Ok(applied) => {
