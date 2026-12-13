@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Lightshot
+GenericName=Screenshot Tool
+Comment=Select a region of the screen, annotate it, copy or save it
+Exec=lightshot
+Icon=lightshot
+Terminal=false
+Categories=Graphics;Utility;
+Keywords=screenshot;capture;snip;
+StartupNotify=false
+Actions=Capture;
+
+[Desktop Action Capture]
+Name=Take a screenshot
+Exec=lightshot --capture

@@ -1,0 +1,915 @@
+// Look and feel follow RoeSnip (src/Lightshot.App/App.axaml, Overlay/ToolbarControl.axaml,
+// Overlay/SelectionAdorner.cs, AppShell/SettingsWindow.axaml): a cool near-black base, hairline
+// white-alpha borders and one accent for primary actions and the active item. RoeSnip's accent is
+// orange; this app's is dark pink.
+
+global Theme {
+    out property <color> text: #EDEDF0;
+    out property <color> text-muted: #A2A2AB;
+    out property <color> text-dim: #71717B;
+    out property <color> text-on-primary: #FFFFFF;
+    out property <color> primary: #C2185B;
+    out property <color> primary-light: #D63A75;
+    out property <color> primary-dark: #9C1449;
+    out property <color> bg-secondary: #0E0E11;
+    out property <color> bg-elevated: #18181D;
+    out property <color> border: #ffffff12;
+    out property <color> border-strong: #ffffff24;
+    out property <color> secondary-border: #ffffff2e;
+    out property <color> ghost-hover: #ffffff0f;
+    out property <color> ghost-pressed: #ffffff1a;
+    out property <color> active-tint: #c2185b2e;
+    out property <color> danger: #DC2626;
+    out property <color> danger-text: #E05A5A;
+    out property <color> panel: #0e0e11eb;
+    out property <color> dim: #0000008a;
+}
+
+// ---------------------------------------------------------------- overlay toolbar
+
+// Icon paths are RoeSnip's own (a 16 x 16 box drawn into 14 x 14, round caps).
+component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <length> icon-size: 14px;
+    in property <length> icon-stroke: 1.6px;
+    in property <bool> active;
+    in property <bool> enabled: true;
+    // 0 quiet (tools, undo), 1 primary (Copy), 2 secondary (Save), 3 cancel.
+    in property <int> kind;
+    callback clicked;
+    width: 34px;
+    height: 28px;
+    opacity: root.enabled ? 1 : 0.4;
+
+    Rectangle {
+        border-radius: 6px;
+        border-width: root.kind == 1 || root.kind == 2 ? 1px : 0px;
+        border-color: root.kind == 1 ? Theme.primary-dark
+            : root.kind == 2 ? (touch.has-hover ? Theme.primary : Theme.secondary-border)
+            : transparent;
+        background: root.kind == 1 ? (touch.pressed ? Theme.primary-dark : touch.has-hover ? Theme.primary-light : Theme.primary)
+            : root.kind == 2 ? (touch.has-hover ? Theme.ghost-pressed : Theme.active-tint)
+            : root.kind == 3 ? (touch.has-hover && root.enabled ? Theme.danger : transparent)
+            : root.active ? Theme.active-tint
+            : touch.pressed && root.enabled ? Theme.ghost-pressed
+            : touch.has-hover && root.enabled ? Theme.ghost-hover
+            : transparent;
+    }
+    Path {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.icon-size;
+        height: root.icon-size;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        commands: root.icon;
+        stroke: root.kind == 1 ? Theme.text-on-primary
+            : root.kind == 2 ? (touch.has-hover ? Theme.primary-light : Theme.primary)
+            : Theme.text;
+        stroke-width: root.icon-stroke;
+        stroke-line-cap: round;
+        fill: transparent;
+    }
+    // The active tool: an orange tint plus a solid 2px bar along the bottom edge.
+    if root.active: Rectangle {
+        y: parent.height - 2px;
+        height: 2px;
+        background: Theme.primary;
+        border-bottom-left-radius: 5px;
+        border-bottom-right-radius: 5px;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Swatch inherits Rectangle {
+    in property <color> swatch;
+    in property <bool> active;
+    callback clicked;
+    width: 24px;
+    height: 28px;
+    Rectangle {
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: root.swatch;
+        border-width: root.active ? 2px : 1px;
+        border-color: root.active ? Theme.primary : touch.has-hover ? Theme.text-muted : Theme.border-strong;
+    }
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component VDivider inherits Rectangle {
+    in property <length> side: 4px;
+    width: 1px + 2 * root.side;
+    height: 28px;
+    Rectangle {
+        width: 1px;
+        height: 22px;
+        background: Theme.border-strong;
+    }
+}
+
+// "3 px" / "18 pt" box with a preset list, like RoeSnip's size combo.
+component SizeBox inherits Rectangle {
+    in property <string> label;
+    in property <[string]> choices;
+    callback picked(int);
+    width: 76px;
+    height: 28px;
+    border-radius: 4px;
+    background: Theme.bg-elevated;
+    border-width: 1px;
+    border-color: touch.has-hover ? Theme.border-strong : Theme.border;
+    Text {
+        x: 8px;
+        text: root.label;
+        color: Theme.text;
+        font-size: 13px;
+        vertical-alignment: center;
+        height: parent.height;
+    }
+    Path {
+        x: parent.width - 16px;
+        y: (parent.height - self.height) / 2;
+        width: 8px;
+        height: 4px;
+        viewbox-width: 8;
+        viewbox-height: 4;
+        commands: "M0 0L4 4L8 0Z";
+        fill: Theme.text-muted;
+    }
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { list.show(); }
+    }
+    list := PopupWindow {
+        x: 0;
+        y: root.height + 2px;
+        width: root.width;
+        Rectangle {
+            background: Theme.bg-secondary;
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+        }
+        VerticalLayout {
+            padding: 4px;
+            for c[i] in root.choices: Rectangle {
+                height: 24px;
+                border-radius: 4px;
+                background: row.has-hover ? Theme.ghost-pressed : transparent;
+                Text {
+                    x: 6px;
+                    text: c;
+                    color: Theme.text;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                    height: parent.height;
+                }
+                row := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => { root.picked(i); }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- overlay
+
+// Tool numbers match annotate::Tool in src/annotate.rs:
+// 0 select, 1 rectangle, 2 ellipse, 3 arrow, 4 line, 5 freehand, 6 highlighter, 7 text, 8 pixelate.
+export component OverlayWindow inherits Window {
+    title: "Lightshot";
+    no-frame: true;
+    always-on-top: true;
+    background: black;
+    forward-focus: keys;
+    default-font-size: 13px;
+
+    in property <image> backdrop;
+    in property <image> annotated;
+    in property <bool> show-annotated;
+    in property <bool> has-sel;
+    in property <bool> selecting;
+    in property <length> sel-x;
+    in property <length> sel-y;
+    in property <length> sel-w;
+    in property <length> sel-h;
+    in property <string> size-text;
+    in property <int> tool;
+    in property <int> color-index;
+    in property <string> size-label;
+    in property <bool> can-undo;
+    in property <bool> can-redo;
+    in property <bool> text-available: true;
+    in property <bool> text-active;
+    in property <length> text-x;
+    in property <length> text-y;
+    in property <length> text-size: 24px;
+    in-out property <string> text-value;
+    // The picked annotation (move it by its body, resize it by its handles). Kind 0 shows a box
+    // with eight handles; kind 1 (line, arrow) shows its two end points.
+    in property <bool> shape-picked;
+    in property <int> shape-kind;
+    in property <length> shape-x;
+    in property <length> shape-y;
+    in property <length> shape-w;
+    in property <length> shape-h;
+    in property <length> p0x;
+    in property <length> p0y;
+    in property <length> p1x;
+    in property <length> p1y;
+    in property <[color]> palette: [#E53935, #FB8C00, #FFB300, #43A047, #00ACC1, #1E88E5, #8E24AA, #D81B60, #FFFFFF, #212121];
+    in property <[string]> stroke-choices: ["1 px", "2 px", "3 px", "4 px", "6 px", "8 px", "12 px", "16 px", "24 px", "32 px"];
+    in property <[string]> font-choices: ["8 pt", "10 pt", "12 pt", "14 pt", "18 pt", "24 pt", "36 pt", "48 pt", "72 pt"];
+
+    callback press(length, length);
+    callback drag(length, length);
+    callback release(length, length);
+    callback key(string, bool, bool);
+    callback action(string);
+    callback tool-picked(int);
+    callback color-picked(int);
+    callback size-picked(int);
+    callback text-commit(string);
+
+    public function focus-keys() {
+        keys.focus();
+    }
+    public function focus-text() {
+        text-input.focus();
+    }
+
+    // Snapped edge of the selection, 1px lines on whole pixels.
+    property <length> ex: round(root.sel-x / 1px) * 1px;
+    property <length> ey: round(root.sel-y / 1px) * 1px;
+    property <length> ew: max(0px, round(root.sel-w / 1px) * 1px);
+    property <length> eh: max(0px, round(root.sel-h / 1px) * 1px);
+    property <length> arm: min(13px, min(root.ew, root.eh) / 2);
+
+    Image {
+        width: 100%;
+        height: 100%;
+        source: root.backdrop;
+        image-fit: fill;
+        image-rendering: pixelated;
+    }
+
+    if !root.has-sel: Rectangle {
+        background: Theme.dim;
+    }
+    if root.has-sel: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: max(0px, root.sel-y);
+        background: Theme.dim;
+    }
+    if root.has-sel: Rectangle {
+        x: 0;
+        y: root.sel-y + root.sel-h;
+        width: root.width;
+        height: max(0px, root.height - root.sel-y - root.sel-h);
+        background: Theme.dim;
+    }
+    if root.has-sel: Rectangle {
+        x: 0;
+        y: root.sel-y;
+        width: max(0px, root.sel-x);
+        height: root.sel-h;
+        background: Theme.dim;
+    }
+    if root.has-sel: Rectangle {
+        x: root.sel-x + root.sel-w;
+        y: root.sel-y;
+        width: max(0px, root.width - root.sel-x - root.sel-w);
+        height: root.sel-h;
+        background: Theme.dim;
+    }
+
+    // Without annotations the selection shows the backdrop itself, so dragging it out needs
+    // no rendering in Rust.
+    if root.has-sel && !root.show-annotated: Rectangle {
+        x: root.sel-x;
+        y: root.sel-y;
+        width: root.sel-w;
+        height: root.sel-h;
+        clip: true;
+        Image {
+            x: -root.sel-x;
+            y: -root.sel-y;
+            width: root.width;
+            height: root.height;
+            source: root.backdrop;
+            image-fit: fill;
+            image-rendering: pixelated;
+        }
+    }
+    if root.has-sel && root.show-annotated: Image {
+        x: root.sel-x;
+        y: root.sel-y;
+        width: root.sel-w;
+        height: root.sel-h;
+        source: root.annotated;
+        image-fit: fill;
+        image-rendering: pixelated;
+    }
+
+    // Two-tone border: a dark under-stroke for light content, light 3/3 dashes on top.
+    if root.has-sel: Rectangle {
+        x: root.ex;
+        y: root.ey;
+        width: root.ew;
+        height: root.eh;
+        border-width: 1px;
+        border-color: #000000b0;
+    }
+    if root.has-sel: Rectangle {
+        x: root.ex;
+        y: root.ey;
+        width: root.ew;
+        height: root.eh;
+        for i in floor(root.ew / 6px): Rectangle {
+            x: i * 6px;
+            y: 0;
+            width: min(3px, root.ew - i * 6px);
+            height: 1px;
+            background: #DCDCE0;
+        }
+        for i in floor(root.ew / 6px): Rectangle {
+            x: i * 6px;
+            y: root.eh - 1px;
+            width: min(3px, root.ew - i * 6px);
+            height: 1px;
+            background: #DCDCE0;
+        }
+        for i in floor(root.eh / 6px): Rectangle {
+            x: 0;
+            y: i * 6px;
+            width: 1px;
+            height: min(3px, root.eh - i * 6px);
+            background: #DCDCE0;
+        }
+        for i in floor(root.eh / 6px): Rectangle {
+            x: root.ew - 1px;
+            y: i * 6px;
+            width: 1px;
+            height: min(3px, root.eh - i * 6px);
+            background: #DCDCE0;
+        }
+    }
+
+    // Corner brackets: a 3px dark under-pen, then the 2px light pen.
+    for pen in [{ t: 3px, c: #000000c0 }, { t: 2px, c: #F5F5F8 }]: Rectangle {
+        visible: root.has-sel && root.arm > 1px;
+        x: root.ex;
+        y: root.ey;
+        width: root.ew;
+        height: root.eh;
+        Rectangle { x: -pen.t / 2; y: -pen.t / 2; width: root.arm + pen.t / 2; height: pen.t; background: pen.c; }
+        Rectangle { x: -pen.t / 2; y: -pen.t / 2; width: pen.t; height: root.arm + pen.t / 2; background: pen.c; }
+        Rectangle { x: root.ew - root.arm; y: -pen.t / 2; width: root.arm + pen.t / 2; height: pen.t; background: pen.c; }
+        Rectangle { x: root.ew - pen.t / 2; y: -pen.t / 2; width: pen.t; height: root.arm + pen.t / 2; background: pen.c; }
+        Rectangle { x: -pen.t / 2; y: root.eh - pen.t / 2; width: root.arm + pen.t / 2; height: pen.t; background: pen.c; }
+        Rectangle { x: -pen.t / 2; y: root.eh - root.arm; width: pen.t; height: root.arm + pen.t / 2; background: pen.c; }
+        Rectangle { x: root.ew - root.arm; y: root.eh - pen.t / 2; width: root.arm + pen.t / 2; height: pen.t; background: pen.c; }
+        Rectangle { x: root.ew - pen.t / 2; y: root.eh - root.arm; width: pen.t; height: root.arm + pen.t / 2; background: pen.c; }
+    }
+
+    // The picked annotation's frame and handles.
+    if root.shape-picked && root.shape-kind == 0: Rectangle {
+        x: root.shape-x - 1px;
+        y: root.shape-y - 1px;
+        width: root.shape-w + 2px;
+        height: root.shape-h + 2px;
+        border-width: 1px;
+        border-color: Theme.primary;
+    }
+    for h in [
+        { x: 0, y: 0 }, { x: 0.5, y: 0 }, { x: 1, y: 0 },
+        { x: 0, y: 0.5 }, { x: 1, y: 0.5 },
+        { x: 0, y: 1 }, { x: 0.5, y: 1 }, { x: 1, y: 1 },
+    ]: Rectangle {
+        visible: root.shape-picked && root.shape-kind == 0;
+        x: root.shape-x + root.shape-w * h.x - 4px;
+        y: root.shape-y + root.shape-h * h.y - 4px;
+        width: 8px;
+        height: 8px;
+        background: white;
+        border-width: 1px;
+        border-color: Theme.primary;
+    }
+    for e in [{ x: root.p0x, y: root.p0y }, { x: root.p1x, y: root.p1y }]: Rectangle {
+        visible: root.shape-picked && root.shape-kind == 1;
+        x: e.x - 5px;
+        y: e.y - 5px;
+        width: 10px;
+        height: 10px;
+        border-radius: 5px;
+        background: white;
+        border-width: 1px;
+        border-color: Theme.primary;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: root.shape-picked && root.shape-kind == 0
+            && self.mouse-x > root.shape-x && self.mouse-x < root.shape-x + root.shape-w
+            && self.mouse-y > root.shape-y && self.mouse-y < root.shape-y + root.shape-h
+            ? MouseCursor.move
+            : root.has-sel && root.tool == 0 && !root.selecting
+            && self.mouse-x > root.sel-x && self.mouse-x < root.sel-x + root.sel-w
+            && self.mouse-y > root.sel-y && self.mouse-y < root.sel-y + root.sel-h
+            ? MouseCursor.move : root.tool == 7 ? MouseCursor.text : MouseCursor.crosshair;
+        pointer-event(e) => {
+            if e.button == PointerEventButton.left {
+                if e.kind == PointerEventKind.down {
+                    root.press(self.mouse-x, self.mouse-y);
+                } else if e.kind == PointerEventKind.up {
+                    root.release(self.mouse-x, self.mouse-y);
+                }
+            }
+        }
+        moved => {
+            root.drag(self.mouse-x, self.mouse-y);
+        }
+    }
+
+    // "W x H" badge above the selection's top-left corner (below it at the top edge).
+    if root.has-sel: Rectangle {
+        property <length> h: badge.preferred-height + 12px;
+        x: max(0px, root.sel-x);
+        y: root.sel-y - self.h - 4px >= 0px ? root.sel-y - self.h - 4px : root.sel-y + root.sel-h + 4px;
+        width: badge.preferred-width + 12px;
+        height: self.h;
+        border-radius: 3px;
+        background: #101012d0;
+        badge := Text {
+            text: root.size-text;
+            color: white;
+            font-size: 13px;
+            font-weight: 600;
+        }
+    }
+
+    // The toolbar: below the selection's left edge, flipped above when it would leave the
+    // screen, then kept fully on screen.
+    if root.has-sel && !root.selecting: Rectangle {
+        property <length> want-x: min(root.sel-x, root.width - self.width);
+        property <length> below: root.sel-y + root.sel-h + 8px;
+        property <length> want-y: self.below + self.height > root.height ? root.sel-y - self.height - 8px : self.below;
+        x: max(0px, min(self.want-x, root.width - self.width));
+        y: max(0px, min(self.want-y, root.height - self.height));
+        width: rows.preferred-width;
+        height: rows.preferred-height;
+        border-radius: 12px;
+        background: Theme.panel;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        // Clicks on the panel itself must not reach the selection underneath.
+        TouchArea { }
+        rows := VerticalLayout {
+            padding: 8px;
+            spacing: 0px;
+            HorizontalLayout {
+                spacing: 4px;
+                IconButton {
+                    icon: "M1 1H3.2M4.8 1H7M8.6 1H10.8M12.4 1H15M15 1V3.2M15 4.8V7M15 8.6V10.8M15 12.4V15M15 15H12.8M11.2 15H9M7.4 15H5.2M3.6 15H1M1 15V12.8M1 11.2V9M1 7.4V5.2M1 3.6V1";
+                    active: root.tool == 0;
+                    clicked => { root.tool-picked(0); }
+                }
+                IconButton { icon: "M1,3 H15 V13 H1 Z"; active: root.tool == 1; clicked => { root.tool-picked(1); } }
+                IconButton { icon: "M1,8 A7,5 0 1 1 15,8 A7,5 0 1 1 1,8"; active: root.tool == 2; clicked => { root.tool-picked(2); } }
+                IconButton { icon: "M2,14 L13,3 M13,3 H7.5 M13,3 V8.5"; active: root.tool == 3; clicked => { root.tool-picked(3); } }
+                IconButton { icon: "M2,14 L14,2"; active: root.tool == 4; clicked => { root.tool-picked(4); } }
+                IconButton { icon: "M1,13 C3,4 6,4 8,9 C10,14 13,13 15,4"; active: root.tool == 5; clicked => { root.tool-picked(5); } }
+                IconButton { icon: "M4,9 L9,4 L12,7 L7,12 Z M7,12 L4,9 M2,14 H7"; active: root.tool == 6; clicked => { root.tool-picked(6); } }
+                IconButton { icon: "M2,2 H14 V14 H2 Z M6,2 V14 M10,2 V14 M2,6 H14 M2,10 H14"; icon-stroke: 1.2px; active: root.tool == 8; clicked => { root.tool-picked(8); } }
+                if root.text-available: IconButton { icon: "M3,2 H13 M8,2 V14"; active: root.tool == 7; clicked => { root.tool-picked(7); } }
+                VDivider { }
+                SizeBox {
+                    label: root.size-label;
+                    choices: root.tool == 7 ? root.font-choices : root.stroke-choices;
+                    picked(i) => { root.size-picked(i); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                VDivider { }
+                IconButton {
+                    icon: "M2,6 L6,2 M2,6 L6,10 M2,6 H10 A4.5,4.5 0 0 1 10,15 H6";
+                    enabled: root.can-undo;
+                    clicked => { root.action("undo"); }
+                }
+                IconButton {
+                    icon: "M14,6 L10,2 M14,6 L10,10 M14,6 H6 A4.5,4.5 0 0 0 6,15 H10";
+                    enabled: root.can-redo;
+                    clicked => { root.action("redo"); }
+                }
+            }
+            Rectangle {
+                height: 9px;
+                Rectangle {
+                    x: 1px;
+                    width: parent.width - 2px;
+                    height: 1px;
+                    background: Theme.border-strong;
+                }
+            }
+            HorizontalLayout {
+                spacing: 0px;
+                for c[i] in root.palette: Swatch {
+                    swatch: c;
+                    active: root.color-index == i;
+                    clicked => { root.color-picked(i); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                VDivider { side: 8px; }
+                HorizontalLayout {
+                    spacing: 4px;
+                    IconButton {
+                        kind: 1;
+                        icon: "M5.5,5.5 H14.5 V14.5 H5.5 Z M10.5,5.5 V1.5 H1.5 V10.5 H5.5";
+                        clicked => { root.action("copy"); }
+                    }
+                    IconButton {
+                        kind: 2;
+                        icon: "M8,1 V9 M4.5,5.5 L8,9 L11.5,5.5 M1.5,11 V14.5 H14.5 V11";
+                        clicked => { root.action("save"); }
+                    }
+                    VDivider { }
+                    IconButton {
+                        kind: 3;
+                        icon: "M2,2 L14,14 M14,2 L2,14";
+                        icon-size: 11px;
+                        clicked => { root.action("close"); }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.text-active: Rectangle {
+        x: root.text-x - 3px;
+        y: root.text-y - 2px;
+        width: max(60px, text-input.preferred-width + 10px);
+        height: text-input.preferred-height + 4px;
+        border-width: 1px;
+        border-color: Theme.primary;
+        border-radius: 3px;
+    }
+    text-input := TextInput {
+        visible: root.text-active;
+        enabled: root.text-active;
+        x: root.text-x;
+        y: root.text-y;
+        width: max(54px, self.preferred-width + 4px);
+        font-size: root.text-size;
+        color: root.palette[root.color-index];
+        single-line: true;
+        text <=> root.text-value;
+        accepted => { root.text-commit(self.text); }
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                root.text-commit("");
+                return accept;
+            }
+            reject
+        }
+    }
+
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(e) => {
+            root.key(e.text, e.modifiers.control, e.modifiers.shift);
+            accept
+        }
+    }
+}
+
+// ---------------------------------------------------------------- settings window
+
+component RlTextBox inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    height: 32px;
+    border-radius: 4px;
+    background: Theme.bg-elevated;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.primary : hover.has-hover ? Theme.border-strong : Theme.border;
+    hover := TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+    }
+    if root.text == "" && !input.has-focus: Text {
+        x: 8px;
+        height: parent.height;
+        vertical-alignment: center;
+        text: root.placeholder;
+        color: Theme.text-dim;
+    }
+    input := TextInput {
+        x: 8px;
+        width: parent.width - 16px;
+        height: parent.height;
+        vertical-alignment: center;
+        text <=> root.text;
+        color: Theme.text;
+        single-line: true;
+        selection-background-color: #ffffff30;
+    }
+}
+
+// Click, then press the combination: the app fills it in (see main.rs, record_hotkey).
+component HotkeyRecorder inherits Rectangle {
+    in property <string> hotkey;
+    in property <bool> recording;
+    callback clicked;
+    height: 32px;
+    border-radius: 4px;
+    background: root.recording ? Theme.active-tint : touch.has-hover ? #202026 : Theme.bg-elevated;
+    border-width: 1px;
+    border-color: root.recording ? Theme.primary : touch.has-hover ? Theme.border-strong : Theme.border;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+        Path {
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+            viewbox-width: 16;
+            viewbox-height: 16;
+            commands: "M1.5 4.5H14.5V12.5H1.5Z M4 7H5 M7.5 7H8.5 M11 7H12 M5 10H11";
+            stroke: root.recording ? Theme.primary : Theme.text-muted;
+            stroke-width: 1.3px;
+            stroke-line-cap: round;
+            fill: transparent;
+        }
+        Text {
+            text: root.recording ? "Press the new key combination…  (Esc cancels)" : root.hotkey;
+            color: root.recording ? Theme.primary-light : Theme.text;
+            font-weight: root.recording ? 400 : 600;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        if !root.recording: Text {
+            text: "Click to change";
+            color: Theme.text-dim;
+            font-size: 11px;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component RlButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> accent;
+    callback clicked;
+    height: 32px;
+    min-width: label.preferred-width + 24px;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: root.accent ? Theme.primary-dark : touch.has-hover ? Theme.border-strong : Theme.border;
+    background: root.accent ? (touch.pressed ? Theme.primary-dark : touch.has-hover ? Theme.primary-light : Theme.primary)
+        : touch.pressed ? #26262c : touch.has-hover ? #202026 : Theme.bg-elevated;
+    label := Text {
+        text: root.text;
+        color: root.accent ? Theme.text-on-primary : Theme.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component RlCheckBox inherits Rectangle {
+    in property <string> text;
+    in-out property <bool> checked;
+    min-height: max(24px, label.preferred-height + 8px);
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        Rectangle {
+            width: 18px;
+            height: 18px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 4px;
+            background: root.checked ? Theme.primary : Theme.bg-elevated;
+            border-width: 1px;
+            border-color: root.checked ? Theme.primary-dark : touch.has-hover ? Theme.text-muted : Theme.border-strong;
+            if root.checked: Path {
+                width: 12px;
+                height: 12px;
+                viewbox-width: 16;
+                viewbox-height: 16;
+                commands: "M3 8.5L6.5 12L13 4.5";
+                stroke: Theme.text-on-primary;
+                stroke-width: 2px;
+                stroke-line-cap: round;
+                fill: transparent;
+            }
+        }
+        label := Text {
+            text: root.text;
+            color: Theme.text;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.checked = !root.checked; }
+    }
+}
+
+component Card inherits Rectangle {
+    background: Theme.bg-elevated;
+    border-width: 1px;
+    border-color: Theme.border;
+    border-radius: 8px;
+    VerticalLayout {
+        padding: 14px;
+        spacing: 6px;
+        @children
+    }
+}
+
+component SectionHeader inherits Text {
+    color: Theme.text;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+component Note inherits Text {
+    color: Theme.text-muted;
+    font-size: 11px;
+    wrap: word-wrap;
+}
+
+component Hairline inherits Rectangle {
+    height: 25px;
+    Rectangle {
+        height: 1px;
+        background: Theme.border;
+    }
+}
+
+export component SettingsWindow inherits Window {
+    title: "Lightshot Settings";
+    preferred-width: 480px;
+    min-width: 420px;
+    background: black;
+    default-font-size: 13px;
+    icon: @image-url("../assets/lightshot.svg");
+
+    in-out property <string> hotkey;
+    in-out property <string> save-dir;
+    in-out property <bool> run-at-startup;
+    in-out property <bool> takeover-print;
+    in property <bool> show-takeover;
+    in property <string> takeover-label;
+    in property <string> takeover-note;
+    in property <string> hotkey-note;
+    in property <string> status;
+    in property <bool> recording;
+
+    callback record-hotkey();
+    callback browse();
+    callback save();
+    callback cancel();
+
+    VerticalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        padding-top: 16px;
+        padding-bottom: 14px;
+        spacing: 6px;
+
+        SectionHeader { text: "Capture"; }
+        Card {
+            Text { text: "Hotkey"; color: Theme.text; }
+            HotkeyRecorder {
+                hotkey: root.hotkey;
+                recording: root.recording;
+                clicked => { root.record-hotkey(); }
+            }
+            if root.hotkey-note != "": Note { text: root.hotkey-note; }
+            if root.show-takeover: VerticalLayout {
+                padding-top: 6px;
+                RlCheckBox {
+                    text: root.takeover-label;
+                    checked <=> root.takeover-print;
+                }
+                HorizontalLayout {
+                    padding-left: 26px;
+                    Note { text: root.takeover-note; }
+                }
+            }
+            Hairline { }
+            Text { text: "Save directory"; color: Theme.text; }
+            HorizontalLayout {
+                spacing: 8px;
+                RlTextBox {
+                    text <=> root.save-dir;
+                }
+                RlButton {
+                    text: "Browse...";
+                    clicked => { root.browse(); }
+                }
+            }
+        }
+
+        Rectangle { height: 8px; }
+        SectionHeader { text: "Startup"; }
+        Card {
+            RlCheckBox {
+                text: "Start Lightshot when I sign in";
+                checked <=> root.run-at-startup;
+            }
+        }
+
+        if root.status != "": Text {
+            text: root.status;
+            color: Theme.danger-text;
+            wrap: word-wrap;
+        }
+
+        Rectangle { height: 8px; }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            RlButton {
+                text: "Cancel";
+                clicked => { root.cancel(); }
+            }
+            RlButton {
+                text: "Save";
+                accent: true;
+                clicked => { root.save(); }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- toast
+
+// RoeSnip's toast (AppShell/TrayApp.cs ShowToast), without its border: an elevated card at the
+// bottom-right of the work area, gone after a few seconds. Errors show their title in red.
+export component ToastWindow inherits Window {
+    title: "Lightshot toast";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    width: 360px;
+    height: 84px;
+    default-font-size: 13px;
+
+    in property <string> message;
+    in property <string> detail;
+    in property <bool> error;
+    in property <bool> clickable;
+    callback clicked();
+
+    Rectangle {
+        background: touch.has-hover && root.clickable ? #202026 : Theme.bg-elevated;
+        border-radius: 6px;
+        VerticalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            padding-top: 10px;
+            padding-bottom: 10px;
+            spacing: 3px;
+            alignment: center;
+            Text {
+                text: root.message;
+                color: root.error ? Theme.danger-text : Theme.text;
+                wrap: word-wrap;
+                font-weight: 600;
+            }
+            if root.detail != "": Text {
+                text: root.detail;
+                color: Theme.text-muted;
+                font-size: 12px;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: root.clickable ? MouseCursor.pointer : MouseCursor.default;
+        clicked => { root.clicked(); }
+    }
+}

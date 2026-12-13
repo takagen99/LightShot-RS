@@ -1,0 +1,81 @@
+[package]
+name = "lightshot"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "A lightweight screenshot tool: tray icon, hotkey, region select, annotate, copy or save"
+license = "MIT"
+readme = "README.md"
+repository = "https://github.com/takagen99/LightShot-RS"
+keywords = ["screenshot", "screen-capture", "annotation", "slint", "tray"]
+categories = ["multimedia::images", "gui"]
+publish = false
+
+[[bin]]
+name = "lightshot"
+path = "src/main.rs"
+
+[features]
+# Adds `--render-screenshots <dir>`, which draws the README pictures (src/docshots.rs).
+screenshots = []
+
+[dependencies]
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software", "unstable-winit-030"] }
+tiny-skia = { version = "0.12", default-features = false, features = ["simd", "std"] }
+ab_glyph = { version = "0.2", default-features = false, features = ["std"] }
+png = { version = "0.18", default-features = false }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+arboard = { version = "3.7", default-features = false, features = ["image-data", "wayland-data-control"] }
+rfd = "0.18"
+global-hotkey = "0.11"
+
+[target.'cfg(windows)'.dependencies]
+tray-icon = { version = "0.28", default-features = false }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Pipes", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"] }
+winreg = "0.56"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = { version = "0.14", features = ["randr"] }
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
+ksni = { version = "0.3", default-features = false, features = ["blocking", "async-io"] }
+
+[build-dependencies]
+slint-build = "1.19"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"
+
+# Image crops and annotation rendering stay fast in debug builds too.
+[profile.dev.package."*"]
+opt-level = 3
+
+# `cargo deb` (cargo install cargo-deb) builds a Debian package: target/debian/lightshot_*.deb.
+# See docs/BUILD-LINUX.md.
+[package.metadata.deb]
+name = "lightshot"
+maintainer = "takagen99 <takagen99@users.noreply.github.com>"
+copyright = "2026 Roe (RoeSnip, MIT); 2026 takagen99 (LightShot-RS)"
+license-file = ["LICENSE", "0"]
+section = "graphics"
+priority = "optional"
+extended-description = """\
+A lightweight screenshot tool that lives in the tray. Press the hotkey (PrintScreen by default), \
+drag a region over the frozen screen, annotate it (rectangle, ellipse, arrow, line, pen, marker, \
+text, pixelate) and copy it to the clipboard or save it as PNG."""
+# $auto adds the libraries the program links (fontconfig, ...). Window, keyboard and OpenGL
+# libraries are loaded at run time, so they are listed by hand.
+depends = "$auto, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libwayland-egl1, libegl1, libgl1, libx11-6, libxcursor1, libxrandr2, libxi6, libglib2.0-bin"
+recommends = "xdg-desktop-portal, libnotify-bin, xdg-desktop-portal-gnome | xdg-desktop-portal-gtk, gnome-shell-extension-appindicator"
+assets = [
+    ["target/release/lightshot", "usr/bin/", "755"],
+    ["packaging/linux/lightshot.desktop", "usr/share/applications/", "644"],
+    ["assets/lightshot.svg", "usr/share/icons/hicolor/scalable/apps/lightshot.svg", "644"],
+    ["README.md", "usr/share/doc/lightshot/README.md", "644"],
+]
