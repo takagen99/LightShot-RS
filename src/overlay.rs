@@ -349,7 +349,12 @@ fn place_known(session: &Rc<Session>, frame: &Frame, monitors: &[MonitorRect]) -
     for (i, (m, crop)) in monitors.iter().zip(crops).enumerate() {
         let (window, pooled) = take_window()?;
         window.window().set_position(slint::PhysicalPosition::new(m.x, m.y));
-        window.window().set_size(slint::PhysicalSize::new(m.width, m.height));
+        // On Windows a GL window that exactly covers its monitor gets switched by the driver
+        // (NVIDIA in particular) to a direct fullscreen present mode on its next redraw, which
+        // flashes the screen black as the first drag starts. One extra row hangs off the bottom
+        // so it is never "fullscreen"; the backdrop is still drawn at the monitor's own size.
+        let extra = if cfg!(windows) { 1 } else { 0 };
+        window.window().set_size(slint::PhysicalSize::new(m.width, m.height + extra));
         // X11 desktops keep their panels above a plain window; fullscreen covers them.
         #[cfg(target_os = "linux")]
         window.window().set_fullscreen(true);
