@@ -212,6 +212,9 @@ pub struct Session {
     save_dir: PathBuf,
     font: Option<FontArc>,
     closing: Cell<bool>,
+    /// The X11 window that had the keyboard before the overlay took it, to hand it back.
+    #[cfg(target_os = "linux")]
+    previous_focus: Option<u32>,
 }
 
 thread_local! {
@@ -321,6 +324,8 @@ pub fn open(frame: Frame, options: Options) -> Result<(), String> {
         save_dir: options.save_dir,
         font: options.font,
         closing: Cell::new(false),
+        #[cfg(target_os = "linux")]
+        previous_focus: if crate::capture::is_wayland() { None } else { crate::x11_focus::current() },
     });
     SESSION.with(|s| *s.borrow_mut() = Some(session.clone()));
     let monitors = crate::capture::monitors();
@@ -355,9 +360,8 @@ fn place_known(session: &Rc<Session>, frame: &Frame, monitors: &[MonitorRect]) -
         // so it is never "fullscreen"; the backdrop is still drawn at the monitor's own size.
         let extra = if cfg!(windows) { 1 } else { 0 };
         window.window().set_size(slint::PhysicalSize::new(m.width, m.height + extra));
-        // X11 desktops keep their panels above a plain window; fullscreen covers them.
-        #[cfg(target_os = "linux")]
-        window.window().set_fullscreen(true);
+        // On X11 the overlay is override-redirect (see `select_backend`): it sits exactly where
+        // it is put, above the panels, so it is not made fullscreen (that would animate).
         let image = frame.image.crop(crop.0, crop.1, crop.2, crop.3);
         window.set_backdrop(to_image(&image));
         window.set_text_available(session.font.is_some());
@@ -384,10 +388,35 @@ fn place_known(session: &Rc<Session>, frame: &Frame, monitors: &[MonitorRect]) -
         let _ = slint::spawn_local(async move {
             if let Ok(native) = first.window().winit_window().await {
                 native.focus_window();
+                #[cfg(target_os = "linux")]
+                if let Some(id) = x11_window_id(&native) {
+                    take_keyboard(id, 50);
+                }
             }
         });
     }
     Ok(())
+}
+
+/// The X11 id of a winit window; None on Wayland.
+#[cfg(target_os = "linux")]
+fn x11_window_id(native: &winit::window::Window) -> Option<u32> {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match native.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Xlib(h) => Some(h.window as u32),
+        RawWindowHandle::Xcb(h) => Some(h.window.get()),
+        _ => None,
+    }
+}
+
+/// Focuses the override-redirect overlay, which the window manager won't do. The window may not
+/// be mapped yet, so this retries every 10 ms, `tries` times at most.
+#[cfg(target_os = "linux")]
+fn take_keyboard(id: u32, tries: u32) {
+    if crate::x11_focus::focus(id) || tries == 0 || !is_open() {
+        return;
+    }
+    slint::Timer::single_shot(std::time::Duration::from_millis(10), move || take_keyboard(id, tries - 1));
 }
 
 async fn place_from_winit(session: &Rc<Session>, first: OverlayWindow, frame: Frame) -> Result<(), String> {
@@ -950,6 +979,10 @@ impl Session {
                     if cfg!(windows) {
                         POOL.with(|p| p.borrow_mut().push(o.window.clone_strong()));
                     }
+                }
+                #[cfg(target_os = "linux")]
+                if let Some(previous) = session.previous_focus {
+                    crate::x11_focus::restore(previous);
                 }
             }
             crate::session_finished(outcome, prefs);
