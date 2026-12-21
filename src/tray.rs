@@ -125,7 +125,11 @@ impl ksni::Tray for LinuxTray {
 #[cfg(target_os = "linux")]
 pub fn create(tooltip: &str) -> Result<Tray, String> {
     use ksni::blocking::TrayMethods;
+    // Started at login, LightShot can come up before GNOME Shell's AppIndicator extension
+    // provides the StatusNotifierWatcher. Keep the tray service running and register once
+    // the watcher appears (or comes back after a shell restart) instead of giving up.
     let handle = LinuxTray { tooltip: tooltip.into() }
+        .assume_sni_available(true)
         .spawn()
         .map_err(|e| format!("tray icon unavailable (no StatusNotifier host?): {e}"))?;
     Ok(Tray { _handle: handle })

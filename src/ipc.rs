@@ -51,7 +51,7 @@ mod imp {
         std::thread::spawn(move || {
             for mut stream in listener.incoming().flatten() {
                 let mut text = String::new();
-                if stream.by_ref().take(256).read_to_string(&mut text).is_ok() {
+                if std::io::Read::by_ref(&mut stream).take(256).read_to_string(&mut text).is_ok() {
                     on_command(text.trim().to_string());
                 }
             }

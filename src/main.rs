@@ -18,6 +18,8 @@ mod settings;
 mod startup;
 mod toast;
 mod tray;
+#[cfg(target_os = "linux")]
+mod x11_focus;
 
 use settings::Settings;
 use slint::ComponentHandle;
@@ -158,6 +160,14 @@ pub fn select_backend(renderer: Option<&str>) -> Result<(), String> {
             let attrs = {
                 use slint::winit_030::winit::platform::windows::WindowAttributesExtWindows;
                 attrs.with_skip_taskbar(kind != WindowKind::Normal)
+            };
+            // On X11 the overlay bypasses the window manager (override-redirect): GNOME Shell
+            // then shows and hides it instantly instead of zooming it in and out, and it covers
+            // the top bar without going fullscreen. Ignored on Wayland.
+            #[cfg(target_os = "linux")]
+            let attrs = {
+                use slint::winit_030::winit::platform::x11::WindowAttributesExtX11;
+                attrs.with_override_redirect(kind == WindowKind::Overlay && !capture::is_wayland())
             };
             attrs.with_active(!matches!(kind, WindowKind::Toast | WindowKind::OverlayPrewarm))
         })
